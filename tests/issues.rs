@@ -284,13 +284,43 @@ fn issue_1808_complete_string_parser_returns_wrong_slice() {
 
 #[test]
 fn issue_1883_tag_no_case_unicode_char_boundary() {
-  use nom::bytes::complete::tag_no_case;
+  use nom::bytes::{complete, streaming};
+  use nom::error::Error;
 
-  // U+212A KELVIN SIGN (3 bytes) case-folds to ASCII 'k'; the split must land on a
-  // char boundary, and the returned slice is the input's own prefix.
-  let r: IResult<&str, &str> = tag_no_case("k")("\u{212A}xyz");
+  // 3-byte input char folding to 1-byte ASCII tag (U+212A KELVIN SIGN -> 'k').
+  let r: IResult<&str, &str> = complete::tag_no_case("k")("\u{212A}xyz");
   assert_eq!(r, Ok(("xyz", "\u{212A}")));
 
-  let r: IResult<&str, &str> = tag_no_case("aktz")("a\u{212A}tz!");
+  let r: IResult<&str, &str> = complete::tag_no_case("aktz")("a\u{212A}tz!");
   assert_eq!(r, Ok(("!", "a\u{212A}tz")));
+
+  // Opposite width directions: 1-byte input vs 3-byte tag, and 2-byte input vs 3-byte tag.
+  let r: IResult<&str, &str> = complete::tag_no_case("\u{212A}")("kxyz");
+  assert_eq!(r, Ok(("xyz", "k")));
+
+  let r: IResult<&str, &str> = complete::tag_no_case("\u{2C65}")("\u{023A}xyz");
+  assert_eq!(r, Ok(("xyz", "\u{023A}")));
+
+  let r: IResult<&str, &str> = complete::tag_no_case("\u{2C65}")("\u{023A}");
+  assert_eq!(r, Ok(("", "\u{023A}")));
+
+  let r: IResult<&str, &str> = streaming::tag_no_case("\u{2C65}")("\u{023A}");
+  assert_eq!(r, Ok(("", "\u{023A}")));
+
+  // Short input whose matched prefix is already >= tag.len() in bytes.
+  let r: IResult<&str, &str> = complete::tag_no_case("ka")("\u{212A}");
+  assert_eq!(r, Err(Err::Error(Error::new("\u{212A}", ErrorKind::Tag))));
+
+  let r: IResult<&str, &str> = complete::tag_no_case("kab")("\u{212A}");
+  assert_eq!(r, Err(Err::Error(Error::new("\u{212A}", ErrorKind::Tag))));
+
+  let r: IResult<&str, &str> = streaming::tag_no_case("ka")("\u{212A}");
+  assert_eq!(r, Err(Err::Incomplete(Needed::Unknown)));
+
+  // Mixed &str / &[u8] comparisons operate on raw bytes and must slice by byte length.
+  let r: IResult<&[u8], &[u8]> = complete::tag_no_case("é")(&b"\xc3\xa9xyz"[..]);
+  assert_eq!(r, Ok((&b"xyz"[..], &b"\xc3\xa9"[..])));
+
+  let r: IResult<&str, &str> = complete::tag_no_case(&b"\xc3\xa9"[..])("éxyz");
+  assert_eq!(r, Ok(("xyz", "é")));
 }

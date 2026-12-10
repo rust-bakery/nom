@@ -141,18 +141,16 @@ where
     let tag_len = self.tag.input_len();
     let t = self.tag.clone();
 
-    match i.compare_no_case(t) {
-      CompareResult::Ok => {
-        // Case folding can change a char's byte length (e.g. U+212A KELVIN SIGN folds
-        // to 'k'), so split on the input's element boundary, not the tag length.
-        let index = i
-          .slice_index(self.tag.iter_elements().count())
-          .unwrap_or(tag_len);
+    match i.compare_no_case_len(t) {
+      (CompareResult::Ok, len) => {
+        let index = len.unwrap_or(tag_len);
         Ok((i.take_from(index), OM::Output::bind(|| i.take(index))))
       }
-      CompareResult::Incomplete => {
+      (CompareResult::Incomplete, _) => {
         if OM::Incomplete::is_streaming() {
-          Err(Err::Incomplete(Needed::new(tag_len - i.input_len())))
+          Err(Err::Incomplete(Needed::new(
+            tag_len.saturating_sub(i.input_len()),
+          )))
         } else {
           Err(Err::Error(OM::Error::bind(|| {
             let e: ErrorKind = ErrorKind::Tag;
@@ -160,7 +158,7 @@ where
           })))
         }
       }
-      CompareResult::Error => Err(Err::Error(OM::Error::bind(|| {
+      (CompareResult::Error, _) => Err(Err::Error(OM::Error::bind(|| {
         let e: ErrorKind = ErrorKind::Tag;
         Error::from_error_kind(i, e)
       }))),
