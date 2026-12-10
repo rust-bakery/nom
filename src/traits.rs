@@ -879,6 +879,17 @@ pub trait Compare<T> {
   /// the result. This is a temporary solution until
   /// a better one appears
   fn compare_no_case(&self, t: T) -> CompareResult;
+  /// Compares self to another value for equality independently of the case,
+  /// optionally returning the matched byte length in `self` when `CompareResult::Ok`
+  /// is returned and that length may differ from `t`'s length (e.g. Unicode case
+  /// folding on `&str`).
+  ///
+  /// The default implementation delegates to [`Self::compare_no_case`] and
+  /// returns `None`, leaving callers to fall back to `t.input_len()`.
+  #[inline(always)]
+  fn compare_no_case_len(&self, t: T) -> (CompareResult, Option<usize>) {
+    (self.compare_no_case(t), None)
+  }
 }
 
 fn lowercase_byte(c: u8) -> u8 {
@@ -941,21 +952,24 @@ impl<'a, 'b> Compare<&'b str> for &'a str {
   //FIXME: this version is too simple and does not use the current locale
   #[inline(always)]
   fn compare_no_case(&self, t: &'b str) -> CompareResult {
-    let pos = self
-      .chars()
-      .zip(t.chars())
-      .position(|(a, b)| a.to_lowercase().ne(b.to_lowercase()));
+    self.compare_no_case_len(t).0
+  }
 
-    match pos {
-      Some(_) => CompareResult::Error,
-      None => {
-        if self.len() >= t.len() {
-          CompareResult::Ok
-        } else {
-          CompareResult::Incomplete
-        }
+  #[inline(always)]
+  fn compare_no_case_len(&self, t: &'b str) -> (CompareResult, Option<usize>) {
+    let mut self_chars = self.chars();
+    for b in t.chars() {
+      match self_chars.next() {
+        Some(a) if a.to_lowercase().eq(b.to_lowercase()) => {}
+        Some(_) => return (CompareResult::Error, None),
+        None => return (CompareResult::Incomplete, None),
       }
     }
+
+    (
+      CompareResult::Ok,
+      Some(self.len() - self_chars.as_str().len()),
+    )
   }
 }
 
