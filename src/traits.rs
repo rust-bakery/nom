@@ -355,6 +355,7 @@ impl<'a> Input for &'a [u8] {
   }
 }
 
+#[forbid(unsafe_code)]
 impl<'a> Input for &'a str {
   type Item = char;
   type Iter = Chars<'a>;
@@ -489,76 +490,6 @@ impl<'a> Input for &'a str {
           // the end of slice is a char boundary
           let (str1, str2) = self.split_at(self.len());
           Ok((str2, str1))
-        }
-      }
-    }
-  }
-
-  /// mode version of split_at_position
-  #[inline(always)]
-  fn split_at_position_mode<OM: crate::OutputMode, P, E: ParseError<Self>>(
-    &self,
-    predicate: P,
-  ) -> crate::PResult<OM, Self, Self, E>
-  where
-    P: Fn(Self::Item) -> bool,
-  {
-    match self.find(predicate) {
-      Some(n) => unsafe {
-        // find() returns a byte index that is already in the slice at a char boundary
-        Ok((
-          self.get_unchecked(n..),
-          OM::Output::bind(|| self.get_unchecked(..n)),
-        ))
-      },
-      None => {
-        if OM::Incomplete::is_streaming() {
-          Err(Err::Incomplete(Needed::new(1)))
-        } else {
-          // the end of slice is a char boundary
-          unsafe {
-            Ok((
-              self.get_unchecked(self.len()..),
-              OM::Output::bind(|| self.get_unchecked(..self.len())),
-            ))
-          }
-        }
-      }
-    }
-  }
-
-  /// mode version of split_at_position
-  #[inline(always)]
-  fn split_at_position_mode1<OM: crate::OutputMode, P, E: ParseError<Self>>(
-    &self,
-    predicate: P,
-    e: ErrorKind,
-  ) -> crate::PResult<OM, Self, Self, E>
-  where
-    P: Fn(Self::Item) -> bool,
-  {
-    match self.find(predicate) {
-      Some(0) => Err(Err::Error(OM::Error::bind(|| E::from_error_kind(self, e)))),
-      Some(n) => unsafe {
-        // find() returns a byte index that is already in the slice at a char boundary
-        Ok((
-          self.get_unchecked(n..),
-          OM::Output::bind(|| self.get_unchecked(..n)),
-        ))
-      },
-      None => {
-        if OM::Incomplete::is_streaming() {
-          Err(Err::Incomplete(Needed::new(1)))
-        } else if self.is_empty() {
-          Err(Err::Error(OM::Error::bind(|| E::from_error_kind(self, e))))
-        } else {
-          // the end of slice is a char boundary
-          unsafe {
-            Ok((
-              self.get_unchecked(self.len()..),
-              OM::Output::bind(|| self.get_unchecked(..self.len())),
-            ))
-          }
         }
       }
     }
@@ -1628,6 +1559,58 @@ impl NomRange<usize> for usize {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn str_split_modes_match_complete_and_streaming() {
+    use crate::{error::Error, Check, Complete, Emit, OutputM, Streaming};
+
+    type Full = OutputM<Emit, Emit, Complete>;
+    type Partial = OutputM<Emit, Emit, Streaming>;
+    type CheckOnly = OutputM<Check, Check, Complete>;
+
+    let separator = |c| c == '界';
+    let kind = ErrorKind::TakeTill1;
+    for input in ["", "界", "界x", "café", "café界x", "a界界", "end界"] {
+      assert_eq!(
+        input.split_at_position_mode::<Full, _, Error<_>>(separator),
+        input.split_at_position_complete(separator)
+      );
+      assert_eq!(
+        input.split_at_position_mode1::<Full, _, Error<_>>(separator, kind),
+        input.split_at_position1_complete(separator, kind)
+      );
+      assert_eq!(
+        input.split_at_position_mode::<Partial, _, Error<_>>(separator),
+        input.split_at_position(separator)
+      );
+      assert_eq!(
+        input.split_at_position_mode1::<Partial, _, Error<_>>(separator, kind),
+        input.split_at_position1(separator, kind)
+      );
+    }
+    assert_eq!(
+      "café界x".split_at_position_mode::<CheckOnly, _, Error<_>>(separator),
+      Ok(("界x", ()))
+    );
+    assert_eq!(
+      "界x".split_at_position_mode1::<CheckOnly, _, Error<_>>(separator, kind),
+      Err(Err::Error(()))
+    );
+  }
+
+  #[test]
+  fn str_split_preserves_offsets_without_a_separator() {
+    use crate::{error::Error, Complete, Emit, OutputM};
+
+    let input = "café";
+    let (rest, prefix) = input
+      .split_at_position_mode::<OutputM<Emit, Emit, Complete>, _, Error<_>>(|c| c == ',')
+      .unwrap();
+
+    // Parsers use the address of the remainder to calculate how much they consumed.
+    assert_eq!(input.offset(rest), input.len());
+    assert_eq!(prefix.as_ptr(), input.as_ptr());
+  }
 
   #[test]
   fn test_offset_u8() {
