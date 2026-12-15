@@ -301,16 +301,18 @@ impl<I, E: ParseError<I>> Tuple<I, (), E> for () {
   }
 }
 
-///Applies a tuple of parsers one by one and returns their results as a tuple.
-///There is a maximum of 21 parsers
-/// ```rust
-/// # use nom::{Err, error::ErrorKind};
-/// use nom::sequence::tuple;
-/// use nom::character::complete::{alpha1, digit1};
-/// let mut parser = tuple((alpha1, digit1, alpha1));
+/// Applies up to 21 parsers in sequence and returns their results as a tuple.
 ///
-/// assert_eq!(parser("abc123def"), Ok(("", ("abc", "123", "def"))));
-/// assert_eq!(parser("123def"), Err(Err::Error(("123def", ErrorKind::Alpha))));
+/// Tuples implement [`Parser`] directly. To migrate, remove the `tuple(...)`
+/// wrapper, import [`Parser`], and call [`Parser::parse`] on the tuple.
+///
+/// ```rust
+/// use nom::{Err, Parser, character::complete::{alpha1, digit1}, error::ErrorKind};
+///
+/// let mut parser = (alpha1, digit1, alpha1);
+///
+/// assert_eq!(parser.parse("abc123def"), Ok(("", ("abc", "123", "def"))));
+/// assert_eq!(parser.parse("123def"), Err(Err::Error(("123def", ErrorKind::Alpha))));
 /// ```
 #[deprecated(since = "8.0.0", note = "`Parser` is directly implemented for tuples")]
 #[allow(deprecated)]
