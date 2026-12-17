@@ -168,7 +168,11 @@ where
   parser.and_then(applied_parser)
 }
 
-/// Creates a new parser from the output of the first parser, then apply that parser over the rest of the input.
+/// Runs `parser`, then passes its output to `applied_parser` to build a second parser.
+/// The second parser runs on the input left over by the first, not on its output.
+///
+/// In the example below, `u8` reads a length and `take` uses that length to
+/// build a parser for the following bytes.
 ///
 /// ```rust
 /// # use nom::{Err,error::ErrorKind, IResult, Parser};
