@@ -288,12 +288,28 @@ impl Mode for Emit {
   }
 }
 
-/// Applies the parser, but do not a produce a value
+/// Uses `()` in place of a parser's output or recoverable error.
 ///
-/// This has the effect of greatly reducing the amount of code generated and the
-/// parser memory usage. Some combinators check for an error in a child parser but
-/// discard the error, and for those, using [Check] makes sure the error is not
-/// even generated, only the fact that an error happened remains
+/// A combinator that discards recoverable errors can use [Check] for
+/// [OutputMode::Error] to avoid building them. Fatal errors still carry the
+/// original error, as shown here with [`cut`](crate::combinator::cut).
+///
+/// ```
+/// use nom::bytes::tag;
+/// use nom::combinator::cut;
+/// use nom::error::{Error, ErrorKind};
+/// use nom::{Check, Emit, Err, Needed, OutputM, Parser, Streaming};
+///
+/// type Mode = OutputM<Emit, Check, Streaming>;
+/// let mut parser = tag::<_, _, Error<_>>("abc");
+///
+/// assert_eq!(parser.process::<Mode>("xyz"), Err(Err::Error(())));
+/// assert_eq!(parser.process::<Mode>("ab"), Err(Err::Incomplete(Needed::new(1))));
+/// assert_eq!(
+///   cut(parser).process::<Mode>("xyz"),
+///   Err(Err::Failure(Error::new("xyz", ErrorKind::Tag)))
+/// );
+/// ```
 pub struct Check;
 impl Mode for Check {
   type Output<T> = ();
@@ -318,8 +334,9 @@ impl Mode for Check {
 /// * `Ok` branch: a tuple of the remaining input data, and the output value.
 ///   The output value is of the `O` type if the output mode was [Emit], and `()`
 ///   if the mode was [Check]
-/// * `Err` branch: an error of the `E` type if the erroor mode was [Emit], and `()`
-///   if the mode was [Check]
+/// * [Err::Error] carries an `E` if the error mode is [Emit], or `()` if it is [Check].
+/// * [Err::Failure] always carries an `E`.
+/// * [Err::Incomplete] always carries [Needed].
 pub type PResult<OM, I, O, E> = Result<
   (I, <<OM as OutputMode>::Output as Mode>::Output<O>),
   Err<E, <<OM as OutputMode>::Error as Mode>::Output<E>>,
@@ -335,10 +352,9 @@ pub trait OutputMode {
   /// verifying that the input data conforms to the format without having to generate any
   /// output data
   type Output: Mode;
-  /// Defines the [Mode] for the output type. [Emit] will generate the value, [Check] will
-  /// apply the parser but will only generate `()` if an error happened. [Emit] should be
-  /// used when we want to handle the error and extract useful information from it. [Check]
-  /// is used when we just want to know if parsing failed and reject the data quickly.
+  /// Defines the [Mode] for recoverable errors ([Err::Error]). [Emit] preserves
+  /// the error value and [Check] replaces it with `()`. This mode has no effect
+  /// on [Err::Failure] or [Err::Incomplete].
   type Error: Mode;
   /// Indicates whether the input data is "complete", ie we already have the entire data in the
   /// buffer, or if it is "streaming", where more data can be added later in the buffer. In
