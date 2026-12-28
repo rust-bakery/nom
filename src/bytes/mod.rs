@@ -956,8 +956,8 @@ where
     let mut res = OM::Output::bind(|| input.new_builder());
 
     while index < input.input_len() {
-      let current_len = input.input_len();
       let remainder = input.take_from(index);
+      let current_len = remainder.input_len();
       match self.normal.process::<OM>(remainder.clone()) {
         Ok((i2, o)) => {
           res = OM::Output::combine(o, res, |o, mut res| {
