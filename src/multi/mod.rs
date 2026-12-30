@@ -9,7 +9,6 @@ use crate::bytes::take;
 use crate::error::ErrorKind;
 use crate::error::ParseError;
 use crate::internal::{Err, Needed, Parser};
-use crate::lib::std::num::NonZeroUsize;
 #[cfg(feature = "alloc")]
 use crate::lib::std::vec::Vec;
 use crate::traits::ToUsize;
@@ -1385,6 +1384,9 @@ where
 /// then applies the second parser on that subslice.
 /// If the second parser returns `Incomplete`,
 /// `length_value` will return an error.
+///
+/// For `&str` input, the size is counted in characters (as in [`take`]),
+/// so the slice always starts and ends on a char boundary.
 /// # Arguments
 /// * `f` The parser to apply.
 /// * `g` The parser to apply on the subslice.
@@ -1453,19 +1455,17 @@ where
 
     let length: usize = length.to_usize();
 
-    if let Some(needed) = length
-      .checked_sub(i.input_len())
-      .and_then(NonZeroUsize::new)
-    {
-      Err(Err::Incomplete(Needed::Size(needed)))
-    } else {
-      let (rest, i) = i.take_split(length);
-      match self.parser.process::<OM>(i.clone()) {
-        Err(Err::Incomplete(_)) => Err(Err::Error(OM::Error::bind(|| {
-          E::from_error_kind(i, ErrorKind::Complete)
-        }))),
-        Err(e) => Err(e),
-        Ok((_, o)) => Ok((rest, o)),
+    match i.slice_index(length) {
+      Err(needed) => Err(Err::Incomplete(needed)),
+      Ok(index) => {
+        let (rest, i) = i.take_split(index);
+        match self.parser.process::<OM>(i.clone()) {
+          Err(Err::Incomplete(_)) => Err(Err::Error(OM::Error::bind(|| {
+            E::from_error_kind(i, ErrorKind::Complete)
+          }))),
+          Err(e) => Err(e),
+          Ok((_, o)) => Ok((rest, o)),
+        }
       }
     }
   }
