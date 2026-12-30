@@ -1,7 +1,9 @@
 use super::{length_data, length_value, many0_count, many1_count};
 use crate::{
   bytes::streaming::tag,
+  character::complete::char,
   character::streaming::digit1 as digit,
+  combinator::{rest, value},
   error::{ErrorKind, ParseError},
   internal::{Err, IResult, Needed},
   lib::std::str::{self, FromStr},
@@ -416,6 +418,24 @@ fn length_value_test() {
   let i4 = [3, 5, 6, 3, 4, 5];
   assert_eq!(length_value_1(&i4), Ok((&i4[4..], 1286)));
   assert_eq!(length_value_2(&i4), Ok((&i4[4..], (5, 6))));
+}
+
+#[test]
+fn length_value_str_test() {
+  fn take_one_char(i: &str) -> IResult<&str, &str> {
+    length_value(value(1u8, char('1')), rest).parse(i)
+  }
+  fn take_two_chars(i: &str) -> IResult<&str, &str> {
+    length_value(value(2u8, char('2')), rest).parse(i)
+  }
+
+  // length counts characters for &str, so a multi-byte character is a valid field
+  assert_eq!(take_one_char("1é"), Ok(("", "é")));
+  assert_eq!(take_one_char("1éx"), Ok(("x", "é")));
+  assert_eq!(take_two_chars("2aé"), Ok(("", "aé")));
+  assert_eq!(take_two_chars("2aéb"), Ok(("b", "aé")));
+  assert_eq!(take_one_char("1"), Err(Err::Incomplete(Needed::Unknown)));
+  assert_eq!(take_two_chars("2a"), Err(Err::Incomplete(Needed::Unknown)));
 }
 
 #[test]
