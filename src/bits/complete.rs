@@ -3,7 +3,7 @@
 
 use crate::error::{ErrorKind, ParseError};
 use crate::internal::{Err, IResult};
-use crate::lib::std::ops::{AddAssign, Div, Shl, Shr};
+use crate::lib::std::ops::{AddAssign, Shl, Shr};
 use crate::traits::{Input, ToUsize};
 
 /// Generates a parser taking `count` bits
@@ -42,39 +42,44 @@ where
   move |(input, bit_offset): (I, usize)| {
     if count == 0 {
       Ok(((input, bit_offset), 0u8.into()))
-    } else if input.input_len() * 8 < count + bit_offset {
-      Err(Err::Error(E::from_error_kind(
-        (input, bit_offset),
-        ErrorKind::Eof,
-      )))
     } else {
-      let cnt = (count + bit_offset).div(8);
-      let mut acc: O = 0_u8.into();
-      let mut offset: usize = bit_offset;
-      let mut remaining: usize = count;
-      let mut end_offset: usize = 0;
+      let rem_bits = count % 8 + bit_offset % 8;
+      let needed_bytes = count / 8 + bit_offset / 8 + (rem_bits + 7) / 8;
+      if input.input_len() < needed_bytes {
+        Err(Err::Error(E::from_error_kind(
+          (input, bit_offset),
+          ErrorKind::Eof,
+        )))
+      } else {
+        let input = input.take_from(bit_offset / 8);
+        let cnt = count / 8 + rem_bits / 8;
+        let mut acc: O = 0_u8.into();
+        let mut offset: usize = bit_offset % 8;
+        let mut remaining: usize = count;
+        let mut end_offset: usize = 0;
 
-      for byte in input.iter_elements().take(cnt + 1) {
-        if remaining == 0 {
-          break;
-        }
-        let val: O = if offset == 0 {
-          byte.into()
-        } else {
-          ((byte << offset) >> offset).into()
-        };
+        for byte in input.iter_elements().take(cnt + 1) {
+          if remaining == 0 {
+            break;
+          }
+          let val: O = if offset == 0 {
+            byte.into()
+          } else {
+            ((byte << offset) >> offset).into()
+          };
 
-        if remaining < 8 - offset {
-          acc += val >> (8 - offset - remaining);
-          end_offset = remaining + offset;
-          break;
-        } else {
-          acc += val << (remaining - (8 - offset));
-          remaining -= 8 - offset;
-          offset = 0;
+          if remaining < 8 - offset {
+            acc += val >> (8 - offset - remaining);
+            end_offset = remaining + offset;
+            break;
+          } else {
+            acc += val << (remaining - (8 - offset));
+            remaining -= 8 - offset;
+            offset = 0;
+          }
         }
+        Ok(((input.take_from(cnt), end_offset), acc))
       }
-      Ok(((input.take_from(cnt), end_offset), acc))
     }
   }
 }
@@ -191,5 +196,48 @@ mod test {
         code: ErrorKind::Eof
       }))
     );
+  }
+
+  #[test]
+  fn test_take_overflow_returns_eof() {
+    let input = [0b10101010].as_ref();
+
+    let result: crate::IResult<(&[u8], usize), usize> = take(usize::MAX)((input, 1));
+    assert_eq!(
+      result,
+      Err(crate::Err::Error(crate::error::Error {
+        input: (input, 1),
+        code: ErrorKind::Eof
+      }))
+    );
+
+    let result: crate::IResult<(&[u8], usize), usize> = take(usize::MAX)((input, usize::MAX));
+    assert_eq!(
+      result,
+      Err(crate::Err::Error(crate::error::Error {
+        input: (input, usize::MAX),
+        code: ErrorKind::Eof
+      }))
+    );
+
+    let result: crate::IResult<(&[u8], usize), usize> = take(1usize)((input, usize::MAX));
+    assert_eq!(
+      result,
+      Err(crate::Err::Error(crate::error::Error {
+        input: (input, usize::MAX),
+        code: ErrorKind::Eof
+      }))
+    );
+  }
+
+  #[test]
+  fn test_take_offset_ge_8() {
+    let input = [0b0000_0001, 0b1010_0000].as_ref();
+    let result: crate::IResult<(&[u8], usize), u8> = take(4usize)((input, 8));
+    assert_eq!(result, Ok((([0b1010_0000].as_ref(), 4), 0b0000_1010)));
+
+    let input = [0b0000_0000, 0b0100_0000].as_ref();
+    let result: crate::IResult<(&[u8], usize), u8> = take(1usize)((input, 9));
+    assert_eq!(result, Ok((([0b0100_0000].as_ref(), 2), 1)));
   }
 }

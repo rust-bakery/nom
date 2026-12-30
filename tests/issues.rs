@@ -281,3 +281,18 @@ fn issue_1808_complete_string_parser_returns_wrong_slice() {
     Ok(("", "\n"))
   );
 }
+
+#[test]
+fn issue_1528_bits_take_offset_ge_8() {
+  use nom::bits::{complete, streaming};
+  use nom::error::Error;
+
+  let data = [0b1001_0110, 0b1101_0011];
+  let complete_res: nom::IResult<(&[u8], usize), u8, Error<(&[u8], usize)>> =
+    complete::take(4usize)((&data[..], 12));
+  assert_eq!(complete_res, Ok(((&[][..], 0), 0b0011)));
+
+  let streaming_res: nom::IResult<(&[u8], usize), u8, Error<(&[u8], usize)>> =
+    streaming::take(4usize)((&data[..], 12));
+  assert_eq!(streaming_res, Ok(((&[][..], 0), 0b0011)));
+}

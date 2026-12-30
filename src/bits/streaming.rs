@@ -3,7 +3,7 @@
 
 use crate::error::{ErrorKind, ParseError};
 use crate::internal::{Err, IResult, Needed};
-use crate::lib::std::ops::{AddAssign, Div, Shl, Shr};
+use crate::lib::std::ops::{AddAssign, Shl, Shr};
 use crate::traits::{Input, ToUsize};
 
 /// Generates a parser taking `count` bits
@@ -20,12 +20,15 @@ where
     if count == 0 {
       Ok(((input, bit_offset), 0u8.into()))
     } else {
-      let cnt = (count + bit_offset).div(8);
-      if input.input_len() * 8 < count + bit_offset {
+      let rem_bits = count % 8 + bit_offset % 8;
+      let needed_bytes = count / 8 + bit_offset / 8 + (rem_bits + 7) / 8;
+      if input.input_len() < needed_bytes {
         Err(Err::Incomplete(Needed::new(count)))
       } else {
+        let input = input.take_from(bit_offset / 8);
+        let cnt = count / 8 + rem_bits / 8;
         let mut acc: O = 0_u8.into();
-        let mut offset: usize = bit_offset;
+        let mut offset: usize = bit_offset % 8;
         let mut remaining: usize = count;
         let mut end_offset: usize = 0;
 
@@ -166,5 +169,30 @@ mod test {
     let result: crate::IResult<(&[u8], usize), bool> = bool((input, 8));
 
     assert_eq!(result, Err(crate::Err::Incomplete(Needed::new(1))));
+  }
+
+  #[test]
+  fn test_take_overflow_returns_incomplete() {
+    let input = [0b10101010].as_ref();
+
+    let result: crate::IResult<(&[u8], usize), usize> = take(usize::MAX)((input, 1));
+    assert_eq!(result, Err(crate::Err::Incomplete(Needed::new(usize::MAX))));
+
+    let result: crate::IResult<(&[u8], usize), usize> = take(usize::MAX)((input, usize::MAX));
+    assert_eq!(result, Err(crate::Err::Incomplete(Needed::new(usize::MAX))));
+
+    let result: crate::IResult<(&[u8], usize), usize> = take(1usize)((input, usize::MAX));
+    assert_eq!(result, Err(crate::Err::Incomplete(Needed::new(1))));
+  }
+
+  #[test]
+  fn test_take_offset_ge_8() {
+    let input = [0b1000_0000, 0b0000_0000].as_ref();
+    let result: crate::IResult<(&[u8], usize), bool> = bool((input, 8));
+    assert_eq!(result, Ok((([0b0000_0000].as_ref(), 1), false)));
+
+    let input = [0b0000_0000, 0b0100_0000].as_ref();
+    let result: crate::IResult<(&[u8], usize), u8> = take(1usize)((input, 9));
+    assert_eq!(result, Ok((([0b0100_0000].as_ref(), 2), 1)));
   }
 }
