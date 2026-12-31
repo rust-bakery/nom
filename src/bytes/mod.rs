@@ -423,7 +423,12 @@ where
     }
 
     let input_len = input.input_len();
-    if OM::Incomplete::is_streaming() {
+    if count >= self.n {
+      Ok((
+        input.take_from(input_len),
+        OM::Output::bind(|| input.take(input_len)),
+      ))
+    } else if OM::Incomplete::is_streaming() {
       let needed = if self.m > input_len {
         self.m - input_len
       } else {
