@@ -8,7 +8,7 @@ use core::marker::PhantomData;
 use crate::bytes::take;
 use crate::error::ErrorKind;
 use crate::error::ParseError;
-use crate::internal::{Err, Needed, Parser};
+use crate::internal::{Err, IsStreaming, Needed, Parser};
 use crate::lib::std::num::NonZeroUsize;
 #[cfg(feature = "alloc")]
 use crate::lib::std::vec::Vec;
@@ -1457,7 +1457,13 @@ where
       .checked_sub(i.input_len())
       .and_then(NonZeroUsize::new)
     {
-      Err(Err::Incomplete(Needed::Size(needed)))
+      if OM::Incomplete::is_streaming() {
+        Err(Err::Incomplete(Needed::Size(needed)))
+      } else {
+        Err(Err::Error(OM::Error::bind(|| {
+          E::from_error_kind(i, ErrorKind::Complete)
+        })))
+      }
     } else {
       let (rest, i) = i.take_split(length);
       match self.parser.process::<OM>(i.clone()) {
