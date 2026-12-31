@@ -51,7 +51,7 @@ where
       let remaining_bytes_index = offset / 8 + if offset % 8 == 0 { 0 } else { 1 };
       Ok((rest.take_from(remaining_bytes_index), result))
     }
-    Err(Err::Incomplete(n)) => Err(Err::Incomplete(n.map(|u| u.get() / 8 + 1))),
+    Err(Err::Incomplete(n)) => Err(Err::Incomplete(n.map(|u| (u.get() - 1) / 8 + 1))),
     Err(Err::Error(e)) => Err(Err::Error(e.convert())),
     Err(Err::Failure(e)) => Err(Err::Failure(e.convert())),
   }
@@ -169,6 +169,19 @@ mod test {
 
     assert!(result.is_err());
     let error = result.err().unwrap();
-    assert_eq!("Parsing requires 2 bytes/chars", error.to_string());
+    // The second take needs 8 more bits, i.e. one more byte.
+    assert_eq!("Parsing requires 1 bytes/chars", error.to_string());
+  }
+
+  #[test]
+  fn test_incomplete_bits_exact_byte_count() {
+    // An exact multiple of eight bits needs that many bytes, no more.
+    let result: IResult<&[u8], u8> =
+      bits::<_, _, Error<(&[u8], usize)>, _, _>(take(8usize))(&[] as &[u8]);
+    assert_eq!(result, Err(Err::Incomplete(Needed::new(1))));
+
+    let result: IResult<&[u8], u16> =
+      bits::<_, _, Error<(&[u8], usize)>, _, _>(take(16usize))(&[] as &[u8]);
+    assert_eq!(result, Err(Err::Incomplete(Needed::new(2))));
   }
 }
