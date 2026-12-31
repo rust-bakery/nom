@@ -419,6 +419,28 @@ fn length_value_test() {
 }
 
 #[test]
+fn length_value_parse_complete_short_field() {
+  use crate::{combinator::rest, number::complete::be_u8};
+
+  let input = &b"\x05ab"[..];
+  fn streaming(input: &[u8]) -> IResult<&[u8], &[u8]> {
+    length_value(be_u8, rest).parse(input)
+  }
+  fn complete(input: &[u8]) -> IResult<&[u8], &[u8]> {
+    length_value(be_u8, rest).parse_complete(input)
+  }
+
+  assert_eq!(streaming(input), Err(Err::Incomplete(Needed::new(3))));
+  assert_eq!(
+    complete(input),
+    Err(Err::Error(error_position!(
+      &input[1..],
+      ErrorKind::Complete
+    )))
+  );
+}
+
+#[test]
 #[cfg(feature = "alloc")]
 fn fold_many0_test() {
   fn fold_into_vec<T>(mut acc: Vec<T>, item: T) -> Vec<T> {
