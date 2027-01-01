@@ -503,25 +503,13 @@ impl<'a> Input for &'a str {
   where
     P: Fn(Self::Item) -> bool,
   {
-    match self.find(predicate) {
-      Some(n) => unsafe {
-        // find() returns a byte index that is already in the slice at a char boundary
-        Ok((
-          self.get_unchecked(n..),
-          OM::Output::bind(|| self.get_unchecked(..n)),
-        ))
-      },
+    match find_suffix(self, predicate) {
+      Some(rest) => Ok((rest, OM::Output::bind(|| &self[..self.len() - rest.len()]))),
       None => {
         if OM::Incomplete::is_streaming() {
           Err(Err::Incomplete(Needed::new(1)))
         } else {
-          // the end of slice is a char boundary
-          unsafe {
-            Ok((
-              self.get_unchecked(self.len()..),
-              OM::Output::bind(|| self.get_unchecked(..self.len())),
-            ))
-          }
+          Ok((&self[self.len()..], OM::Output::bind(|| *self)))
         }
       }
     }
@@ -537,30 +525,33 @@ impl<'a> Input for &'a str {
   where
     P: Fn(Self::Item) -> bool,
   {
-    match self.find(predicate) {
-      Some(0) => Err(Err::Error(OM::Error::bind(|| E::from_error_kind(self, e)))),
-      Some(n) => unsafe {
-        // find() returns a byte index that is already in the slice at a char boundary
-        Ok((
-          self.get_unchecked(n..),
-          OM::Output::bind(|| self.get_unchecked(..n)),
-        ))
-      },
+    match find_suffix(self, predicate) {
+      Some(rest) if rest.len() == self.len() => {
+        Err(Err::Error(OM::Error::bind(|| E::from_error_kind(self, e))))
+      }
+      Some(rest) => Ok((rest, OM::Output::bind(|| &self[..self.len() - rest.len()]))),
       None => {
         if OM::Incomplete::is_streaming() {
           Err(Err::Incomplete(Needed::new(1)))
         } else if self.is_empty() {
           Err(Err::Error(OM::Error::bind(|| E::from_error_kind(self, e))))
         } else {
-          // the end of slice is a char boundary
-          unsafe {
-            Ok((
-              self.get_unchecked(self.len()..),
-              OM::Output::bind(|| self.get_unchecked(..self.len())),
-            ))
-          }
+          Ok((&self[self.len()..], OM::Output::bind(|| *self)))
         }
       }
+    }
+  }
+}
+
+// Keep the matching character in the remainder, even when it spans several bytes.
+// Only modes that emit output need to slice the prefix.
+#[inline(always)]
+fn find_suffix(input: &str, predicate: impl Fn(char) -> bool) -> Option<&str> {
+  let mut chars = input.chars();
+  loop {
+    let rest = chars.as_str();
+    if predicate(chars.next()?) {
+      return Some(rest);
     }
   }
 }
@@ -1628,6 +1619,43 @@ impl NomRange<usize> for usize {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn split_str_modes() {
+    use crate::{Check, Complete, Emit, OutputM, Streaming};
+
+    type Full = OutputM<Emit, Emit, Complete>;
+    type Stream = OutputM<Emit, Emit, Streaming>;
+    type CheckOnly = OutputM<Check, Check, Complete>;
+    let delimiter = |c| c == '🦀';
+    let kind = ErrorKind::TakeTill1;
+
+    let input = "é水🦀x";
+    assert_eq!(
+      input.split_at_position_mode::<Stream, _, ()>(delimiter),
+      Ok(("🦀x", "é水"))
+    );
+    assert_eq!(
+      input.split_at_position_mode1::<CheckOnly, _, ()>(delimiter, kind),
+      Ok(("🦀x", ()))
+    );
+    assert_eq!(
+      "é水".split_at_position_mode::<Full, _, ()>(delimiter),
+      Ok(("", "é水"))
+    );
+    assert_eq!(
+      "".split_at_position_mode1::<Stream, _, ()>(delimiter, kind),
+      Err(Err::Incomplete(Needed::new(1)))
+    );
+    assert_eq!(
+      "".split_at_position_mode1::<Full, _, (&str, ErrorKind)>(delimiter, kind),
+      Err(Err::Error(("", kind)))
+    );
+    assert_eq!(
+      "🦀x".split_at_position_mode1::<CheckOnly, _, ()>(delimiter, kind),
+      Err(Err::Error(()))
+    );
+  }
 
   #[test]
   fn test_offset_u8() {
