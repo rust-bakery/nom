@@ -1002,7 +1002,7 @@ impl<'a, 'b> FindToken<&'a u8> for &'b str {
 
 impl<'a> FindToken<char> for &'a [u8] {
   fn find_token(&self, token: char) -> bool {
-    self.iter().any(|i| *i == token as u8)
+    self.iter().any(|i| *i as char == token)
   }
 }
 

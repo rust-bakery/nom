@@ -60,3 +60,21 @@ fn char_str() {
   let b = "cde";
   assert_eq!(f(b), Ok(("de", 'c')));
 }
+
+#[test]
+fn byte_slice_set_does_not_match_truncated_char() {
+  // U+0161 truncated to u8 is 0x61 ('a'), but it is not in the set.
+  assert_eq!(
+    crate::character::complete::one_of::<_, _, (&str, ErrorKind)>(&b"abc"[..])("\u{161}!"),
+    Err(Err::Error(("\u{161}!", ErrorKind::OneOf)))
+  );
+  assert_eq!(
+    crate::bytes::complete::is_a::<_, _, (&str, ErrorKind)>(&b"abc"[..])("\u{161}!"),
+    Err(Err::Error(("\u{161}!", ErrorKind::IsA)))
+  );
+  // ASCII members of the set still match.
+  assert_eq!(
+    crate::character::complete::one_of::<_, _, (&str, ErrorKind)>(&b"abc"[..])("b!"),
+    Ok(("!", 'b'))
+  );
+}
